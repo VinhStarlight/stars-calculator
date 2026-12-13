@@ -6,20 +6,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import java.util.ArrayList;
+import java.util.List;
 
 public class CalculatorScreen extends Screen {
 
-    private static final Identifier WHITE =
-            Identifier.fromNamespaceAndPath(
-                    "stars-calculator",
-                    "textures/gui/white.png"
-            );
-
-    private String expression = "";
-    private String result = "";
-    private int stackMode = 64;
-    private String stackResult = "";
+    private static String expression = "";
+    private static String result = "";
+    private static int stackMode = 64;
+    private static String stackResult = "";
     private int expressionScroll = 0;
     private final ExpressionParser parser = new ExpressionParser();
 
@@ -31,14 +26,40 @@ public class CalculatorScreen extends Screen {
         expression += c;
     }
 
+    private boolean isOperator(char c) {
+        return c == '+' || c == '-' || c == 'x' || c == '÷';
+    }
+
+    private void appendOperator(char op) {
+        if (expression.isEmpty()) {
+            if (op == '-') {
+                expression += op;
+            }
+            return;
+        }
+
+        char last = expression.charAt(expression.length() - 1);
+
+        if (last == '(' && op != '-') {
+            return;
+        }
+
+        if (isOperator(last)) {
+            if (expression.length() == 1 && last == '-') {
+                return;
+            }
+            expression = expression.substring(0, expression.length() - 1) + op;
+            return;
+        }
+
+        expression += op;
+    }
+
     @Override
     public void extractRenderState(
-            GuiGraphicsExtractor graphics,
-            int mouseX,
-            int mouseY,
-            float tickProgress
+            GuiGraphicsExtractor graphics
     ) {
-        super.extractRenderState(graphics, mouseX, mouseY, tickProgress);
+        super.extractRenderState(graphics);
 
         int guiWidth = 220;
         int guiHeight = 200;
@@ -168,9 +189,27 @@ public class CalculatorScreen extends Screen {
         if (keyName.startsWith(prefix)) {
             String keyboardKey = keyName.substring(prefix.length());
 
-            if (keyboardKey.equals("8") && (event.modifiers() & 1) != 0) {
-                expression += "*";
-                return true;
+            boolean shiftHeld = (event.modifiers() & 1) != 0;
+
+            if (shiftHeld) {
+                switch (keyboardKey) {
+                    case "8" -> {
+                        appendOperator('x');
+                        return true;
+                    }
+                    case "9" -> {
+                        expression += "(";
+                        return true;
+                    }
+                    case "0" -> {
+                        expression += ")";
+                        return true;
+                    }
+                    case "equal" -> {
+                        appendOperator('+');
+                        return true;
+                    }
+                }
             }
 
             if (keyboardKey.length() == 1
@@ -180,15 +219,16 @@ public class CalculatorScreen extends Screen {
             }
 
             switch (keyboardKey) {
-                case "x" -> expression += "x";
-                case "minus" -> expression += "-";
-                case "slash" -> expression += "/";
-                case "equal" -> {
-                    if ((event.modifiers() & 1) != 0) {
-                        expression += "+";
-                    }
+                case "x", "kp_multiply" -> appendOperator('x');
+                case "kp_0", "kp_1", "kp_2", "kp_3", "kp_4", "kp_5", "kp_6", "kp_7", "kp_8", "kp_9" -> {
+                    expression += keyboardKey.substring(3);
                 }
-
+                case "kp_add" -> appendOperator('+');
+                case "kp_subtract" -> appendOperator('-');
+                case "kp_divide" -> appendOperator('÷');
+                case "minus" -> appendOperator('-');
+                case "slash" -> appendOperator('÷');
+                case "period", "kp_decimal" -> expression += ".";
                 case "backspace" -> {
                     if (!expression.isEmpty()) {
                         expression = expression.substring(
@@ -196,6 +236,11 @@ public class CalculatorScreen extends Screen {
                                 expression.length() - 1
                         );
                     }
+                }
+                case "delete" -> {
+                    expression = "";
+                    result = "";
+                    stackResult = "";
                 }
 
                 case "enter", "kp_enter" -> calculate();
@@ -223,19 +268,27 @@ public class CalculatorScreen extends Screen {
 
     private void calculate() {
         try {
-            String input = expression.replace("x", "*");
+            String input = expression
+                    .replace("x", "*")
+                    .replace("÷", "/");
             double answer = parser.evaluate(input);
+
+            if (!Double.isFinite(answer)) {
+                result = "Error";
+                stackResult = "";
+                return;
+            }
 
             if (answer == Math.floor(answer)) {
                 result = String.valueOf((long) answer);
             } else {
                 result = String.valueOf(answer);
             }
-
             updateStackResult();
 
         } catch (Exception e) {
             result = "Error";
+            stackResult = "";
         }
     }
 
@@ -248,22 +301,40 @@ public class CalculatorScreen extends Screen {
         try {
             double value = Double.parseDouble(result);
 
-            int stacks = (int) (value / stackMode);
-            double leftover = value - (stacks * stackMode);
-
-            String leftoverText;
-
-            if (leftover == Math.floor(leftover)) {
-                leftoverText = String.valueOf((long) leftover);
-            } else {
-                leftoverText = String.valueOf(leftover);
+            if (value < 0) {
+                stackResult = "";
+                return;
             }
 
-            stackResult = stacks
-                    + (stacks == 1 ? " stack + " : " stacks + ")
-                    + leftoverText
-                    + " items";
+            long totalStacks = (long) (value / stackMode);
+            long shulkers = totalStacks / 27;
+            long stacks = totalStacks % 27;
+            double leftover = value - (totalStacks * stackMode);
 
+            List <String> parts = new ArrayList<>();
+
+            if (shulkers > 0) {
+                parts.add(shulkers + (shulkers == 1 ? " Shulker" : " Shulkers"));
+            }
+            if (stacks > 0) {
+                parts.add(stacks + (stacks == 1 ? " Stack" : " Stacks"));
+            }
+            if (leftover > 0 || parts.isEmpty()) {
+                String leftoverText;
+                if (leftover == Math.floor(leftover)) {
+                    leftoverText = String.valueOf((long) leftover);
+                } else {
+                    leftoverText = String.format("%.2f", leftover)
+                            .replaceAll("0+$", "")
+                            .replaceAll("\\.$", "");
+                }
+
+                boolean isOne = leftover == 1.0;
+                parts.add(leftoverText + (isOne ? " Item" : " Items"));
+            }
+
+                stackResult = String.join(" + ", parts);
+            
         } catch (Exception e) {
             stackResult = "";
         }

@@ -51,6 +51,12 @@ public class ExpressionParser {
     }
 
     private double parseFactor() {
+        if (match('-')) {
+            return -parseFactor();
+        }
+        if (match('+')) {
+            return parseFactor();
+        }
         if (match('(')) {
             double value = parseExpression();
 
